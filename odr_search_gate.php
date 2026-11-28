@@ -43,9 +43,11 @@
 define( 'ODR_SG_OPTION', 'odr_search_gate' );
 
 /**
- * reCAPTCHA v2 verification endpoint.
+ * reCAPTCHA v2 verification endpoint.  www.recaptcha.net is the same service as
+ * www.google.com/recaptcha, at the address Google provides for where google.com is blocked
+ * (mainland China); the challenge page loads the widget from there too.
  */
-define( 'ODR_SG_SITEVERIFY_URL', 'https://www.google.com/recaptcha/api/siteverify' );
+define( 'ODR_SG_SITEVERIFY_URL', 'https://www.recaptcha.net/recaptcha/api/siteverify' );
 
 /**
  * Basename of the generated allowlist index, inside wp-content/uploads.
@@ -702,7 +704,7 @@ function odr_sg_verify_recaptcha( $token ) {
     ) );
 
     if ( is_wp_error( $response ) ) {
-        error_log( 'odr_search_gate: reCAPTCHA verification failed to reach google: ' . $response->get_error_message() );
+        error_log( 'odr_search_gate: reCAPTCHA verification failed to reach recaptcha.net: ' . $response->get_error_message() );
         return null;
     }
 
@@ -745,7 +747,7 @@ function odr_sg_render_challenge( $uri, $term ) {
        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
        . '<meta name="robots" content="noindex, nofollow">'
        . '<title>Confirm you are human</title>'
-       . '<script src="https://www.google.com/recaptcha/api.js" async defer></script>'
+       . '<script src="https://www.recaptcha.net/recaptcha/api.js" async defer></script>'
        . '<style>'
        . 'body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:40px 16px;'
        . 'background:#fff;color:#333;display:flex;justify-content:center}'
