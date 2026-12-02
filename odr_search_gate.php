@@ -452,7 +452,8 @@ function odr_sg_uri_has_query() {
  *
  * The Apache gate (odr-gate.conf, in ODR's docs/server/bot-bans) shows the reCAPTCHA to every
  * visitor before WordPress starts, and passes its decision on as an environment variable:
- * 'passed' (solved it recently), 'crawler' (approved, by published address), 'trusted' (this
+ * 'passed' (solved it recently; 'passed_shared' on *.odr.io), 'member' / 'member_shared' (a
+ * logged-in user's member pass), 'crawler' (approved, by published address), 'trusted' (this
  * server or localhost) or 'api'.  Apache sets it, not the visitor -- a request header can't
  * produce a variable by this name.  WordPress's internal re-dispatch of a pretty url renames it
  * REDIRECT_odr_gate_via, hence both.
@@ -810,7 +811,9 @@ function odr_search_gate( $route, $term ) {
     //  crawler / this server) before WordPress started.  Challenging again would be a second
     //  reCAPTCHA for the same person.
     $apache_via = odr_sg_apache_via();
-    if ( in_array( $apache_via, array( 'passed', 'crawler', 'trusted' ), true ) ) {
+    // NOTE: ODR keeps the same list, in SearchBundle's DefaultController::searchpageAction()
+    $cleared = array( 'passed', 'passed_shared', 'member', 'member_shared', 'crawler', 'trusted' );
+    if ( in_array( $apache_via, $cleared, true ) ) {
         odr_sg_cleared( $apache_via, $cached_uuid );
         return;
     }
