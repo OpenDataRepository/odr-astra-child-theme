@@ -159,7 +159,8 @@ function odr_sg_index_path() {
  *
  * @param bool $refresh Drops the in-request cache, for after a rebuild
  *
- * @return array  'minerals' and 'amcsd' maps of lowercased name => record uuid
+ * @return array  'minerals' and 'amcsd' maps of lowercased name => record uuid, and 'amcsd_codes'
+ *                of AMCSD code (database_code_amcsd, e.g. 0015851) => record uuid
  */
 function odr_sg_index( $refresh = false ) {
     static $index = null;
@@ -168,15 +169,16 @@ function odr_sg_index( $refresh = false ) {
     if ( $index !== null )
         return $index;
 
-    $index = array( 'minerals' => array(), 'amcsd' => array(), 'built' => 0 );
+    $index = array( 'minerals' => array(), 'amcsd' => array(), 'amcsd_codes' => array(), 'built' => 0 );
 
     $path = odr_sg_index_path();
     if ( $path === '' || ! file_exists( $path ) )
         return $index;
 
     $loaded = include $path;
+    // an index built before amcsd_codes existed simply has none, until the next rebuild
     if ( is_array( $loaded ) && isset( $loaded['minerals'] ) && isset( $loaded['amcsd'] ) )
-        $index = $loaded;
+        $index = $loaded + $index;
 
     return $index;
 }
@@ -224,6 +226,13 @@ function odr_sg_build_index( $source_dir = null, $out = null ) {
             'files' => array( 'amcsd_mineral_names.php', 'amcsd_mineral_names_update.php' ),
             'pattern' => '/\$amcsd_mineral_names\[\s*[\'"]([0-9a-f]{20,40})[\'"]\s*\]\s*=\s*[\'"](.*?)[\'"]\s*;/',
         ),
+        // the other way round: keyed by the code, valued with the AMCSD record's uuid.  Written by
+        //  ODR's background_services (ima_cell_params_record_builder.js), public records only.
+        'amcsd_codes' => array(
+            'files' => array( 'amcsd_codes.php', 'amcsd_codes_update.php' ),
+            'pattern' => '/\$amcsd_codes\[\s*[\'"](\d{7})[\'"]\s*\]\s*=\s*[\'"]([0-9a-f]{20,40})[\'"]\s*;/',
+            'keyed_by_term' => true,
+        ),
     );
 
     $index = array(
@@ -231,6 +240,7 @@ function odr_sg_build_index( $source_dir = null, $out = null ) {
         'sources' => array(),
         'minerals' => array(),
         'amcsd' => array(),
+        'amcsd_codes' => array(),
     );
 
     foreach ( $groups as $key => $group ) {
@@ -248,6 +258,10 @@ function odr_sg_build_index( $source_dir = null, $out = null ) {
 
             if ( $found ) {
                 foreach ( $matches as $match ) {
+                    if ( ! empty( $group['keyed_by_term'] ) ) {
+                        $index[ $key ][ $match[1] ] = $match[2];
+                        continue;
+                    }
                     $name = odr_sg_normalize_term( $match[2] );
                     if ( $name !== '' )
                         $index[ $key ][ $name ] = $match[1];
@@ -262,7 +276,7 @@ function odr_sg_build_index( $source_dir = null, $out = null ) {
         }
     }
 
-    if ( empty( $index['minerals'] ) && empty( $index['amcsd'] ) )
+    if ( empty( $index['minerals'] ) && empty( $index['amcsd'] ) && empty( $index['amcsd_codes'] ) )
         return 'parsed the sources but found no names -- has their format changed?';
 
     $written = odr_sg_write_index( $out, $index );
@@ -276,6 +290,7 @@ function odr_sg_build_index( $source_dir = null, $out = null ) {
     return array(
         'minerals' => count( $index['minerals'] ),
         'amcsd' => count( $index['amcsd'] ),
+        'amcsd_codes' => count( $index['amcsd_codes'] ),
         'sources' => $index['sources'],
         'path' => $out,
     );
@@ -316,8 +331,7 @@ function odr_sg_index_is_stale( $source_dir = null ) {
     }
 
     // a source that exists now but wasn't in the index at all
-    foreach ( array( 'mineral_names.php', 'mineral_names_update.php',
-                     'amcsd_mineral_names.php', 'amcsd_mineral_names_update.php' ) as $basename ) {
+    foreach ( odr_sg_source_files() as $basename ) {
         if ( is_file( $source_dir . '/' . $basename ) && ! isset( $index['sources'][ $basename ] ) )
             return true;
     }
@@ -325,6 +339,17 @@ function odr_sg_index_is_stale( $source_dir = null ) {
     return false;
 }
 
+
+/**
+ * Every file the index is built from, inside <odr_web_dir>/uploads/IMA.
+ *
+ * @return string[]
+ */
+function odr_sg_source_files() {
+    return array( 'mineral_names.php', 'mineral_names_update.php',
+                  'amcsd_mineral_names.php', 'amcsd_mineral_names_update.php',
+                  'amcsd_codes.php', 'amcsd_codes_update.php' );
+}
 
 /**
  * Writes the index as a plain php array, so opcache holds it and repeat loads cost nothing.
@@ -360,7 +385,7 @@ function odr_sg_write_index( $out, $index ) {
     }
     $lines[] = '    ),';
 
-    foreach ( array( 'minerals', 'amcsd' ) as $key ) {
+    foreach ( array( 'minerals', 'amcsd', 'amcsd_codes' ) as $key ) {
         $lines[] = "    '" . $key . "' => array(";
         foreach ( $index[ $key ] as $name => $uuid ) {
             $lines[] = "        '" . addslashes( $name ) . "' => '" . $uuid . "',";
@@ -407,7 +432,7 @@ function odr_sg_normalize_term( $term ) {
 /**
  * Looks a term up in one of the index's lists.
  *
- * @param string $list 'minerals' or 'amcsd'
+ * @param string $list 'minerals', 'amcsd' or 'amcsd_codes'
  * @param string $term
  *
  * @return string|null  The record uuid, or null when the term isn't on the list
@@ -541,10 +566,12 @@ function odr_sg_cleared( $outcome, $cached_uuid ) {
  * Roughly 40% of the minerals on these lists have no cached page, so callers have to handle null.
  *
  * @param string $uuid Record uuid
+ * @param string $cache_key Transient remembering the folder: one per datatype, since each
+ *                          datatype's pages are in their own folder (IMA, AMCSD...)
  *
  * @return string|null
  */
-function odr_sg_cached_page_url( $uuid ) {
+function odr_sg_cached_page_url( $uuid, $cache_key = 'odr_sg_static_prefix' ) {
     if ( ! preg_match( '/^[0-9a-f]{20,40}$/', $uuid ) )
         return null;
 
@@ -557,7 +584,7 @@ function odr_sg_cached_page_url( $uuid ) {
         return null;
 
     // the <site folder>/<datatype uuid> pair is stable, so look it up once per request cycle
-    $prefix = get_transient( 'odr_sg_static_prefix' );
+    $prefix = get_transient( $cache_key );
 
     if ( is_string( $prefix ) && $prefix !== '' ) {
         $candidate = $static_dir . '/' . $prefix . '/' . $uuid . '.html';
@@ -568,14 +595,14 @@ function odr_sg_cached_page_url( $uuid ) {
     // ...otherwise find it.  The glob only expands directories; the filename is exact.
     foreach ( glob( $static_dir . '/*/*/' . $uuid . '.html' ) as $match ) {
         $found = substr( dirname( $match ), strlen( $static_dir ) + 1 );
-        set_transient( 'odr_sg_static_prefix', $found, DAY_IN_SECONDS );
+        set_transient( $cache_key, $found, DAY_IN_SECONDS );
         return odr_sg_static_url( $found, $uuid );
     }
 
     // some installs nest the site folder one level deeper (e.g. "host/odr_rruff")
     foreach ( glob( $static_dir . '/*/*/*/' . $uuid . '.html' ) as $match ) {
         $found = substr( dirname( $match ), strlen( $static_dir ) + 1 );
-        set_transient( 'odr_sg_static_prefix', $found, DAY_IN_SECONDS );
+        set_transient( $cache_key, $found, DAY_IN_SECONDS );
         return odr_sg_static_url( $found, $uuid );
     }
 
@@ -973,6 +1000,11 @@ if ( PHP_SAPI === 'cli' && isset( $argv ) && in_array( '--build-index', $argv, t
                     break;
                 }
             }
+            // a source that exists now but wasn't in the index at all
+            foreach ( odr_sg_source_files() as $basename ) {
+                if ( is_file( $options['source-dir'] . '/' . $basename ) && ! isset( $existing['sources'][ $basename ] ) )
+                    $stale = true;
+            }
         }
 
         if ( ! $stale ) {
@@ -988,8 +1020,8 @@ if ( PHP_SAPI === 'cli' && isset( $argv ) && in_array( '--build-index', $argv, t
     }
 
     printf(
-        "wrote %s\n  %d mineral names\n  %d amcsd names\n",
-        $result['path'], $result['minerals'], $result['amcsd']
+        "wrote %s\n  %d mineral names\n  %d amcsd names\n  %d amcsd codes\n",
+        $result['path'], $result['minerals'], $result['amcsd'], $result['amcsd_codes']
     );
     foreach ( $result['sources'] as $basename => $meta )
         printf( "  %-36s %d matches\n", $basename, $meta['matched'] );

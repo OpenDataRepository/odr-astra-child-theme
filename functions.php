@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Request;
 /**
  * Define Constants
  */
-define( 'CHILD_THEME_ODR_ASTRA_CHILD_THEME_VERSION', '1.2.25' );
+define( 'CHILD_THEME_ODR_ASTRA_CHILD_THEME_VERSION', '1.2.26' );
 
 /**
  * Enqueue styles
@@ -31,6 +31,8 @@ if ( is_admin() )
     require_once get_stylesheet_directory() . '/odr_search_gate_admin.php';
 // Member pass for the Apache gate: a logged-in user isn't asked for the reCAPTCHA, from any address
 require_once get_stylesheet_directory() . '/odr_gate_member.php';
+// /odr/amcsd/<AMCSD code> goes to the record's cached static page instead of an ODR search
+require_once get_stylesheet_directory() . '/odr_amcsd_code_redirect.php';
 
 add_action( 'wp_enqueue_scripts', 'ODR_include_scripts', 95 );
 add_action( 'wp_enqueue_scripts', 'ODR_include_styles', 150 );

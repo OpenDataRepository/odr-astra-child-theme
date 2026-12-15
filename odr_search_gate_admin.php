@@ -132,6 +132,11 @@ function odr_sg_settings_page() {
                 <td><?php echo number_format( count( $index['amcsd'] ) ); ?></td>
             </tr>
             <tr>
+                <td><strong>AMCSD codes</strong></td>
+                <td><?php echo number_format( count( $index['amcsd_codes'] ) ); ?>
+                    <span class="description">&mdash; <code>/odr/amcsd/&lt;code&gt;</code> goes to the record&rsquo;s cached page</span></td>
+            </tr>
+            <tr>
                 <td><strong>Built</strong></td>
                 <td>
                     <?php
@@ -386,8 +391,9 @@ function odr_sg_handle_rebuild() {
     else
         set_transient( 'odr_sg_rebuild_notice', array(
             'success',
-            sprintf( '%s mineral names and %s AMCSD names indexed.',
-                number_format( $result['minerals'] ), number_format( $result['amcsd'] ) ),
+            sprintf( '%s mineral names, %s AMCSD names and %s AMCSD codes indexed.',
+                number_format( $result['minerals'] ), number_format( $result['amcsd'] ),
+                number_format( $result['amcsd_codes'] ) ),
         ), 60 );
 
     wp_safe_redirect( admin_url( 'options-general.php?page=odr-search-gate' ) );
