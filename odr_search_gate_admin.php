@@ -81,6 +81,15 @@ function odr_sg_sanitize_settings( $input ) {
         $clean['index_path'] = rtrim( trim( sanitize_text_field( $input['index_path'] ) ), '/' );
     }
 
+    if ( isset( $input['static_site_folder'] ) ) {
+        $folder = strtolower( trim( sanitize_text_field( $input['static_site_folder'] ), " /" ) );
+        if ( $folder !== '' && ( ! preg_match( '#^[a-z0-9._-]+(/[a-z0-9._-]+)*$#', $folder ) || strpos( $folder, '..' ) !== false ) ) {
+            add_settings_error( ODR_SG_OPTION, 'odr_sg_static_site_folder', 'Cached page folder must be a folder name such as www.rruff.net or dev.rruff.net/odr; left unchanged.' );
+            $folder = (string)odr_sg_setting( 'static_site_folder' );
+        }
+        $clean['static_site_folder'] = $folder;
+    }
+
     if ( isset( $input['odr_base_path'] ) ) {
         $path = trim( sanitize_text_field( $input['odr_base_path'] ) );
         $clean['odr_base_path'] = ( $path === '' ) ? '' : '/' . trim( $path, '/' );
@@ -361,6 +370,30 @@ function odr_sg_settings_page() {
                                placeholder="/odr_rruff">
                         <p class="description">
                             Where ODR is served from on this site. Used to build cached page links.
+                        </p>
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row"><label for="odr_sg_static_site_folder">Cached page folder</label></th>
+                    <td>
+                        <input type="text" class="regular-text code" id="odr_sg_static_site_folder"
+                               name="<?php echo ODR_SG_OPTION; ?>[static_site_folder]"
+                               value="<?php echo esc_attr( $settings['static_site_folder'] ); ?>"
+                               placeholder="<?php echo esc_attr( (string)wp_parse_url( home_url(), PHP_URL_HOST ) ); ?>">
+                        <p class="description">
+                            This site&rsquo;s folder in <code>uploads/static</code>. Leave blank to use this
+                            site&rsquo;s host name. Visitors are only sent to cached pages in this folder.
+                            <?php
+                            $site_folder = odr_sg_static_site_folder();
+                            if ( $settings['odr_web_dir'] !== '' && $site_folder !== '' ) {
+                                $site_dir = $settings['odr_web_dir'] . '/uploads/static/' . $site_folder;
+                                printf(
+                                    '<br><code>%s</code> %s',
+                                    esc_html( $site_dir ),
+                                    is_dir( $site_dir ) ? 'found' : '<span style="color:#b32d2e">missing</span>'
+                                );
+                            }
+                            ?>
                         </p>
                     </td>
                 </tr>

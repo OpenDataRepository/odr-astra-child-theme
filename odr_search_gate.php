@@ -95,6 +95,12 @@ function odr_sg_defaults() {
         // url path ODR is served under on this site, e.g. /odr_rruff
         'odr_base_path' => '/odr_rruff',
 
+        // folder under <odr_web_dir>/uploads/static that holds THIS site's cached pages, e.g.
+        // www.rruff.net or dev.rruff.net/odr.  Blank means this site's host name.  A shared ODR
+        // renders the same record once per site, so without this a lookup could pick up another
+        // site's copy (nu.odr.io...).
+        'static_site_folder' => '',
+
         // where to keep the generated allowlist index.  Blank means wp-content/uploads, which is
         // right for most installs; set it when uploads is read-only, or when the index should
         // live somewhere a deploy or cron can write.
@@ -559,9 +565,11 @@ function odr_sg_cleared( $outcome, $cached_uuid ) {
 /**
  * Public url of a record's cached static page, or null when there isn't one.
  *
- * ODR renders these to <web>/uploads/static/<site folder>/<datatype uuid>/<record uuid>.html.
- * Both middle components vary per install, so rather than making them settings this globs for the
- * record and remembers which folder answered.
+ * ODR renders these to <web>/uploads/static/<site folder>/<datatype uuid>/<record uuid>.html, one
+ * copy per site that shares the ODR install (www.rruff.net, nu.odr.io...).  Only this site's folder
+ * is searched (see odr_sg_static_site_folder), so a visitor is never sent to another site's copy.
+ * The datatype folder varies per install, so this globs for the record and remembers which folder
+ * answered.
  *
  * Roughly 40% of the minerals on these lists have no cached page, so callers have to handle null.
  *
@@ -579,34 +587,56 @@ function odr_sg_cached_page_url( $uuid, $cache_key = 'odr_sg_static_prefix' ) {
     if ( empty( $web_dir ) )
         return null;
 
-    $static_dir = rtrim( $web_dir, '/' ) . '/uploads/static';
-    if ( ! is_dir( $static_dir ) )
+    $site = odr_sg_static_site_folder();
+    if ( $site === '' )
         return null;
 
-    // the <site folder>/<datatype uuid> pair is stable, so look it up once per request cycle
+    $static_dir = rtrim( $web_dir, '/' ) . '/uploads/static';
+    if ( ! is_dir( $static_dir . '/' . $site ) )
+        return null;
+
+    // the <site folder>/<datatype uuid> pair is stable, so look it up once per request cycle.  A
+    // remembered folder from another site (or from before the site folder setting changed) is
+    // ignored.
     $prefix = get_transient( $cache_key );
 
-    if ( is_string( $prefix ) && $prefix !== '' ) {
+    if ( is_string( $prefix ) && strpos( $prefix, $site . '/' ) === 0 ) {
         $candidate = $static_dir . '/' . $prefix . '/' . $uuid . '.html';
         if ( is_file( $candidate ) )
             return odr_sg_static_url( $prefix, $uuid );
     }
 
-    // ...otherwise find it.  The glob only expands directories; the filename is exact.
-    foreach ( glob( $static_dir . '/*/*/' . $uuid . '.html' ) as $match ) {
-        $found = substr( dirname( $match ), strlen( $static_dir ) + 1 );
-        set_transient( $cache_key, $found, DAY_IN_SECONDS );
-        return odr_sg_static_url( $found, $uuid );
-    }
-
-    // some installs nest the site folder one level deeper (e.g. "host/odr_rruff")
-    foreach ( glob( $static_dir . '/*/*/*/' . $uuid . '.html' ) as $match ) {
-        $found = substr( dirname( $match ), strlen( $static_dir ) + 1 );
-        set_transient( $cache_key, $found, DAY_IN_SECONDS );
-        return odr_sg_static_url( $found, $uuid );
+    // ...otherwise find it.  The glob only expands directories; the filename is exact.  ODR puts
+    // the datatype folder directly under the site folder, or one level deeper when this site's
+    // ODR has a path (e.g. dev.rruff.net/odr/<datatype>); glob's sorted order makes /odr win
+    // over /odr_rruff when a record is in both.
+    foreach ( array( '/*/', '/*/*/' ) as $depth ) {
+        foreach ( glob( $static_dir . '/' . $site . $depth . $uuid . '.html' ) as $match ) {
+            $found = substr( dirname( $match ), strlen( $static_dir ) + 1 );
+            set_transient( $cache_key, $found, DAY_IN_SECONDS );
+            return odr_sg_static_url( $found, $uuid );
+        }
     }
 
     return null;
+}
+
+/**
+ * The folder under uploads/static holding this site's cached pages: the static_site_folder
+ * setting, or this site's host name.  '' when neither gives a safe path.
+ *
+ * @return string
+ */
+function odr_sg_static_site_folder() {
+    $folder = trim( (string)odr_sg_setting( 'static_site_folder' ), '/' );
+    if ( $folder === '' )
+        $folder = (string)wp_parse_url( home_url(), PHP_URL_HOST );
+
+    $folder = strtolower( $folder );
+    if ( ! preg_match( '#^[a-z0-9._-]+(/[a-z0-9._-]+)*$#', $folder ) || strpos( $folder, '..' ) !== false )
+        return '';
+
+    return $folder;
 }
 
 /**
